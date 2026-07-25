@@ -5,12 +5,10 @@ import yfinance as yf
 import pandas as pd
 from dotenv import load_dotenv
 
-# Load environment variables from .env
 load_dotenv()
 
 app = Flask(__name__)
 
-# List of 21 target forex pairs
 PAIRS = [
     "AUDCAD", "AUDUSD", "EURCAD", "EURUSD", "GBPCAD", 
     "AUDCHF", "EURGBP", "USDCAD", "GBPUSD", "EURCHF", 
@@ -19,37 +17,30 @@ PAIRS = [
     "CADJPY"
 ]
 
-# In-memory cache structure
 cache = {
     "timestamp": 0,
     "data": []
 }
 
-CACHE_DURATION = 300  # 300 seconds = 5 minutes
+CACHE_DURATION = 300  # 5 minutes
 
 def get_market_data():
     ticker_symbols = [f"{symbol}=X" for symbol in PAIRS]
     results = []
     
     try:
-        # Batch download all pairs at once to maximize performance
         data = yf.download(ticker_symbols, period="1y", interval="1d", group_by="ticker", progress=False)
         
         for symbol in PAIRS:
             ticker_symbol = f"{symbol}=X"
             try:
-                # Extract individual pair data from batch download
-                if len(PAIRS) == 1:
-                    df_pair = data
-                else:
-                    df_pair = data[ticker_symbol]
-                    
+                df_pair = data[ticker_symbol]
                 if df_pair.empty or 'Close' not in df_pair.columns:
                     continue
                     
                 close_prices = df_pair['Close'].dropna()
                 if len(close_prices) < 200:
-                    continue  # Ensure enough data points for MA calculation
+                    continue
 
                 df = pd.DataFrame({'Close': close_prices})
                 df['MA_20'] = df['Close'].rolling(window=20).mean()
@@ -87,7 +78,6 @@ def get_market_data():
             except Exception as e:
                 print(f"Error processing pair {symbol}: {e}")
                 
-        # Sort by score descending
         results = sorted(results, key=lambda x: x['score'], reverse=True)
         return results
 
@@ -100,7 +90,6 @@ def index():
     global cache
     current_time = time.time()
     
-    # Refresh cache if empty or older than 5 minutes (300 seconds)
     if not cache["data"] or (current_time - cache["timestamp"] > CACHE_DURATION):
         fresh_data = get_market_data()
         if fresh_data:
@@ -110,4 +99,5 @@ def index():
     return render_template('index.html', results=cache["data"])
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    port = int(os.environ.get("PORT", 8080))
+    app.run(port=port, debug=True)
