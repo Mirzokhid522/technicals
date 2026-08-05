@@ -14,7 +14,8 @@ PAIRS = [
     "AUDCHF", "EURGBP", "USDCAD", "GBPUSD", "EURCHF", 
     "GBPCHF", "EURAUD", "USDCHF", "GBPAUD", "CADCHF", 
     "AUDJPY", "EURJPY", "CHFJPY", "GBPJPY", "USDJPY",
-    "CADJPY"
+    "CADJPY", "NZDUSD", "NZDCAD", "NZDCHF", "NZDJPY", 
+    "EURNZD", "GBPNZD", "AUDNZD"
 ]
 
 cache = {
@@ -29,12 +30,20 @@ def get_market_data():
     results = []
     
     try:
+        # Download batch data
         data = yf.download(ticker_symbols, period="1y", interval="1d", group_by="ticker", progress=False)
         
         for symbol in PAIRS:
             ticker_symbol = f"{symbol}=X"
             try:
-                df_pair = data[ticker_symbol]
+                # Handle potential multi-index or single-index DataFrame structures from yfinance
+                if isinstance(data.columns, pd.MultiIndex):
+                    if ticker_symbol not in data.columns.levels[0]:
+                        continue
+                    df_pair = data[ticker_symbol].copy()
+                else:
+                    df_pair = data.copy()
+                    
                 if df_pair.empty or 'Close' not in df_pair.columns:
                     continue
                     
@@ -48,25 +57,36 @@ def get_market_data():
                 df['MA_100'] = df['Close'].rolling(window=100).mean()
                 df['MA_200'] = df['Close'].rolling(window=200).mean()
                 
+                # Drop rows where moving averages couldn't be calculated
+                df = df.dropna()
+                if df.empty:
+                    continue
+
                 current_price = float(df['Close'].iloc[-1])
                 ma20 = float(df['MA_20'].iloc[-1])
                 ma50 = float(df['MA_50'].iloc[-1])
+                ma100 = float(df['MA_100'].iloc[-1])
                 ma200 = float(df['MA_200'].iloc[-1])
                 
                 # Scoring Logic
                 score = 0
                 if current_price > ma20: score += 1
                 else: score -= 1
+                
                 if current_price > ma50: score += 2
                 else: score -= 2
+                
+                if current_price > ma100: score += 2.5
+                else: score -= 2.5
+                
                 if current_price > ma200: score += 3
                 else: score -= 3
                 
-                # Trend Stack Alignment
-                if ma20 > ma50 and ma50 > ma200:
-                    score += 3
-                elif ma20 < ma50 and ma50 < ma200:
-                    score -= 3
+                # Trend Stack Alignment (20 > 50 > 100 > 200)
+                if ma20 > ma50 and ma50 > ma100 and ma100 > ma200:
+                    score += 3.5
+                elif ma20 < ma50 and ma50 < ma100 and ma100 < ma200:
+                    score -= 3.5
                     
                 bias = "Bullish" if score > 0 else "Bearish" if score < 0 else "Neutral"
                 
